@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crop & Remove Background</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" />
+    <style>
+        /* --- CSS STYLES --- */
+        :root {
+            --primary-color: #6366f1;
+            --primary-hover: #4f46e5;
+            --bg-color: #f3f4f6;
+            --text-color: #1f2937;
+            --card-bg: #ffffff;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background: var(--card-bg);
+            padding: 2rem;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 600px; /* Slightly wider for cropping area */
+            text-align: center;
+        }
+
+        h1 { margin-bottom: 0.5rem; font-size: 1.8rem; color: var(--primary-color); }
+        p { color: #6b7280; margin-bottom: 1.5rem; }
+
+        /* Upload Area */
+        .upload-area {
+            border: 2px dashed #d1d5db;
+            border-radius: 12px;
+            padding: 2rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            background: #f9fafb;
+        }
+        .upload-area:hover { border-color: var(--primary-color); background: #eef2ff; }
+        .upload-icon { font-size: 40px; margin-bottom: 10px; }
+        input[type="file"] { display: none; }
+
+        /* Editor / Cropper Area */
+        .editor-container {
+            display: none; /* Hidden by default */
+            margin-top: 20px;
+        }
+        
+        .cropper-wrapper {
+            max-height: 400px; /* Limit height for mobile */
+            background-color: #333;
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 15px;
+        }
+
+        /* Result Area */
+        .result-container {
+            margin-top: 20px;
+            display: none;
+        }
+
+        .image-wrapper {
+            width: 100%;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid #e5e7eb;
+            background-image: 
+                linear-gradient(45deg, #ccc 25%, transparent 25%), 
+                linear-gradient(-45deg, #ccc 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #ccc 75%), 
+                linear-gradient(-45deg, transparent 75%, #ccc 75%);
+            background-size: 20px 20px;
+        }
+
+        img { max-width: 100%; display: block; }
+
+        /* Buttons */
+        .btn-group { display: flex; gap: 10px; margin-top: 10px; }
+        .btn {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            width: 100%;
+            transition: background 0.2s;
+        }
+        .btn:hover { background-color: var(--primary-hover); }
+        .btn-secondary { background-color: #6b7280; }
+        .btn-secondary:hover { background-color: #4b5563; }
+        .btn-download { background-color: #10b981; display: none; margin-top: 10px; width: 100%; box-sizing: border-box; text-decoration: none; text-align: center;}
+        
+        /* Loader */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--primary-color);
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            display: none;
+            margin: 15px auto;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .error-msg { color: #ef4444; margin-top: 10px; display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>AI Background Remover</h1>
+        <p>Upload, Crop, and Remove Background.</p>
+
+        <div class="upload-area" id="drop-zone">
+            <div class="upload-icon">✂️</div>
+            <span id="file-name">Click or Drag Image Here</span>
+            <input type="file" id="file-input" accept="image/png, image/jpeg, image/jpg">
+        </div>
+
+        <div class="editor-container" id="editor-container">
+            <div class="cropper-wrapper">
+                <img id="raw-image" src="" alt="Image to crop">
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-secondary" id="cancel-btn">Cancel</button>
+                <button class="btn" id="crop-process-btn">Crop & Remove BG</button>
+            </div>
+        </div>
+
+        <div class="loader" id="loader"></div>
+        <div class="error-msg" id="error-msg"></div>
+
+        <div class="result-container" id="result-container">
+            <h3>Result</h3>
+            <div class="image-wrapper">
+                <img id="result-image" src="" alt="Processed Image">
+            </div>
+            <a id="download-link" class="btn btn-download">Download Image</a>
+            <button class="btn btn-secondary" onclick="location.reload()" style="margin-top:10px;">Start Over</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+
+    <script>
+        /* --- JAVASCRIPT LOGIC --- */
+
+        // *** CONFIGURATION ***
+        const API_KEY = "T6t6CmXxuF2KCYo9xUogFiUS"; 
+        const API_URL = "https://api.remove.bg/v1.0/removebg"; 
+
+        // DOM Elements
+        const fileInput = document.getElementById('file-input');
+        const dropZone = document.getElementById('drop-zone');
+        
+        // Editor Elements
+        const editorContainer = document.getElementById('editor-container');
+        const rawImage = document.getElementById('raw-image');
+        const cropProcessBtn = document.getElementById('crop-process-btn');
+        const cancelBtn = document.getElementById('cancel-btn');
+
+        // Result Elements
+        const loader = document.getElementById('loader');
+        const resultContainer = document.getElementById('result-container');
+        const resultImage = document.getElementById('result-image');
+        const downloadLink = document.getElementById('download-link');
+        const errorMsg = document.getElementById('error-msg');
+
+        let cropper = null;
+
+        // --- 1. HANDLE UPLOAD ---
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) startCropper(e.target.files[0]);
+        });
+
+        // Drag & Drop
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = '#6366f1'; });
+        dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#d1d5db'; });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            if (e.dataTransfer.files.length > 0) startCropper(e.dataTransfer.files[0]);
+        });
+
+        // --- 2. INITIALIZE CROPPER ---
+        function startCropper(file) {
+            // Read file as DataURL
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                // Set image source
+                rawImage.src = e.target.result;
+                
+                // Show editor, hide uploader
+                dropZone.style.display = 'none';
+                editorContainer.style.display = 'block';
+
+                // Destroy old cropper if exists
+                if (cropper) cropper.destroy();
+
+                // Create new Cropper
+                cropper = new Cropper(rawImage, {
+                    aspectRatio: NaN, // Free crop
+                    viewMode: 1,      // Restrict crop box to image size
+                    dragMode: 'move',
+                    autoCropArea: 0.9,
+                });
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Cancel Button
+        cancelBtn.addEventListener('click', () => {
+            editorContainer.style.display = 'none';
+            dropZone.style.display = 'block';
+            fileInput.value = ""; // Reset input
+            if (cropper) cropper.destroy();
+        });
+
+        // --- 3. PROCESS (CROP -> BLOB -> API) ---
+        cropProcessBtn.addEventListener('click', () => {
+            if (!cropper) return;
+
+            // Get Cropped Canvas
+            const canvas = cropper.getCroppedCanvas();
+            if (!canvas) return;
+
+            // Show Loader
+            editorContainer.style.display = 'none';
+            loader.style.display = 'block';
+
+            // Convert Canvas to Blob (Image file)
+            canvas.toBlob((blob) => {
+                sendToApi(blob);
+            }, 'image/png');
+        });
+
+        async function sendToApi(imageBlob) {
+            if (API_KEY === "PASTE_YOUR_API_KEY_HERE" || API_KEY === "") {
+                showError("Please paste your API Key in the code.");
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('image_file', imageBlob);
+            formData.append('size', 'auto');
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'X-Api-Key': API_KEY },
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({})); 
+                    throw new Error(errorData.errors?.[0]?.title || response.statusText);
+                }
+
+                // Process Result
+                const blob = await response.blob();
+                const imageUrl = URL.createObjectURL(blob);
+
+                resultImage.src = imageUrl;
+                resultContainer.style.display = 'block';
+                downloadLink.href = imageUrl;
+                downloadLink.download = 'no-bg-image.png';
+                downloadLink.style.display = 'block';
+
+            } catch (error) {
+                console.error(error);
+                showError("Error: " + error.message);
+                // Show editor again on error so user can retry
+                editorContainer.style.display = 'block';
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+
+        function showError(msg) {
+            errorMsg.innerText = msg;
+            errorMsg.style.display = 'block';
+            loader.style.display = 'none';
+        }
+    </script>
+</body>
+</html>
